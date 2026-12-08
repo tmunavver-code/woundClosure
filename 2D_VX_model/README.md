@@ -396,7 +396,7 @@ Run all five one after another:
 for i in 1 2 3 4 5; do matlab -batch "run('arbitrary_geometries/arbitrary_geometry_$i/run_arbitrary_geometry.m')" 2>&1 | tee arbitrary_geometries/arbitrary_geometry_$i/console.log; done
 ```
 
-Run each geometry in its own MATLAB session (as above): the five folders use the same function names, so running several in one session can pick up the wrong polygon. Output: `arbitrary_geometries/arbitrary_geometry_N/results/arbitrary_geometry_N_<timestamp>/` with the same files as Section 8.1; `initial_state.png` also shows the target polygon as a dashed line. To try a new shape, copy one folder to `arbitrary_geometry_6/`, change the polygon in `arbitraryWoundPolygon.m` and the name in the line `geomName = 'arbitrary_geometry_6';` of `run_arbitrary_geometry.m`. The `WOUND_*` variables of Section 5.5 also work for these runs.
+Run each geometry in its own MATLAB session (as above): the five folders use the same function names, so running several in one session can pick up the wrong polygon. Output: `arbitrary_geometries/arbitrary_geometry_N/results/arbitrary_geometry_N_<timestamp>/` with the same files as Section 8.1; `initial_state.png` also shows the target polygon as a dashed line. To try a new shape, copy one folder to `arbitrary_geometry_6/`, change the polygon in `arbitraryWoundPolygon.m` and the name in the line `geomName = 'arbitrary_geometry_6';` of `run_arbitrary_geometry.m`. The variables `WOUND_NSTEPS`, `WOUND_CONFIG_JSON`, `WOUND_SAVE_VIDEO` and `WOUND_VIDEO_FPS` of Section 5.5 also work for these runs; `WOUND_SAVE_EDGE_FORCES` is not available there (the drivers were copied before it was added). Full details: `arbitrary_geometries/README.md`.
 
 ### 5.7 Contractility and energy post-processing
 
@@ -716,7 +716,7 @@ Contains `createWound.m` and `findWoundEdgeCells.m`, together with the base vers
 
 | File | Description |
 | :--- | :--- |
-| `README.txt` | Short description of the geometry tests and how to run them |
+| `README.md` | Full description of the geometry tests: geometries, results, how to run, outputs, differences from the main driver, how to add a geometry |
 | `arbitrary_geometry_N/run_arbitrary_geometry.m` | Copy of `runForceClosureStrategy.m` (same model, parameters, closure detection and options) that creates the wound from the polygon in this folder and saves into `arbitrary_geometry_N/results/` |
 | `arbitrary_geometry_N/arbitraryWoundPolygon.m` | Returns the wound outline (polygon vertices in box coordinates) and a one-line description |
 | `arbitrary_geometry_N/createArbitraryWound.m` | Removes every cell whose periodic barycenter lies inside the polygon and rebuilds the vertex-to-cell map |

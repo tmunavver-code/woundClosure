@@ -9,7 +9,7 @@ A two-dimensional vertex model of epithelial wound closure in MATLAB. Polygonal 
 | Folder | Content |
 | :--- | :--- |
 | `2D_VX_model/` | Current model, results, arbitrary-geometry tests and phase-diagram validation. See [`2D_VX_model/README.md`](2D_VX_model/README.md) for the full model description, all results, how to run every workflow, every parameter and a description of every file. |
-| `2D_VX_model/arbitrary_geometries/` | Five wound-closure tests with non-circular wounds (ellipse, square, triangle, lobed blob, L-shape), each in its own folder with its own driver and results. |
+| `2D_VX_model/arbitrary_geometries/` | Five wound-closure tests with non-circular wounds (ellipse, square, triangle, lobed blob, L-shape), each in its own folder with its own driver and results. See [`arbitrary_geometries/README.md`](2D_VX_model/arbitrary_geometries/README.md). |
 | `2D_VX_model/results/` | Final 1000-step run (`endsem_btp_results`), run until closure with edge-force vectors, phase-diagram validation and NumPy cross-check. |
 | `2D_VX_model_reverted/` | Earlier development version of the model, kept for reference (see its own `README.md`). |
 
