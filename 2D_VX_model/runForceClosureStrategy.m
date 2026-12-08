@@ -1,15 +1,21 @@
-%% runForceClosureStrategy: main wound-closure simulation (1000 steps)
+%% runForceClosureStrategy: main wound-closure simulation (up to 1000 steps)
 %
 % Circular wound in a periodic 213-cell tissue (p0 = 4). Closure is driven by
 % the purse string and crawling, recruited on the decay of the Kw clock.
 % Bulk T1 transitions and wound-margin handoffs/trims are selected with a
 % Bell-type force threshold and accepted when they lower the energy.
+% The run stops once the wound is closed: area below 0.1% of the initial
+% area and steady over the last 50 steps (see the closure parameters in
+% SingleCellContractionParameters.m; set param.stopAtClosure = false to run
+% all steps).
 %
 % Optional environment variables:
 %   WOUND_NSTEPS       number of timesteps (default 1000)
 %   WOUND_RUN_TAG      text added to the output folder name
 %   WOUND_CONFIG_JSON  JSON file of parameter overrides
 %   WOUND_SAVE_VIDEO   1 to record a video of every timestep
+%   WOUND_SAVE_EDGE_FORCES  1 to save edge-force vector plots and data every
+%                      50 steps (run folder is then named edge_force_vectors_...)
 %
 % Output folder: results/force_closure_gradual_intercalation_[tag_]<timestamp>/
 % (snapshots, energy, wound area, boundary diagnostics, event logs, workspace).
@@ -66,9 +72,21 @@ runTag = strtrim(getenv('WOUND_RUN_TAG'));
 if ~isempty(runTag)
     resultPrefix = [resultPrefix runTag '_'];
 end
+saveEdgeForces = any(strcmpi(strtrim(getenv('WOUND_SAVE_EDGE_FORCES')), ...
+    {'1', 'true', 'yes'}));
+if saveEdgeForces
+    resultPrefix = 'edge_force_vectors_';
+    if ~isempty(runTag)
+        resultPrefix = [resultPrefix runTag '_'];
+    end
+end
 saveDir = fullfile('results', [resultPrefix todayStr]);
 if ~exist(saveDir, 'dir')
     mkdir(saveDir);
+end
+edgeForceDir = fullfile(saveDir, 'edge_forces');
+if saveEdgeForces && ~exist(edgeForceDir, 'dir')
+    mkdir(edgeForceDir);
 end
 fprintf('Results will be saved to: %s\n', saveDir);
 
@@ -119,6 +137,9 @@ rectangle('Position',[0 0 param.Lx param.Ly]);
 hold off;
 saveas(figInit, fullfile(saveDir, 'initial_state.png'));
 close(figInit);
+if saveEdgeForces
+    saveEdgeForceFrame(celldata, param, 0, edgeForceDir, 100);
+end
 
 %% 4 - Run simulation
 T1flagVec = zeros(celldata.nMasterVertices,1);
@@ -180,14 +201,18 @@ if saveVideo
     xlim([0 param.Lx]);
     ylim([0 param.Ly]);
     hold off;
+    disableAxesToolbar(gca);
     drawnow;
-    writeVideo(vidObj, print(figVideo, '-RGBImage', '-r120'));
+    firstFrame = print(figVideo, '-RGBImage', '-r120');
+    videoFrameSize = [size(firstFrame, 1), size(firstFrame, 2)];
+    writeVideo(vidObj, firstFrame);
     fprintf('Recording every timestep to: %s (%.1f fps)\n', ...
         videoFilename, videoFrameRate);
 end
 
 fprintf('\n--- Starting simulation: %d timesteps ---\n', param.Nsteps);
 totalsimtime = tic;
+closureStep = NaN;   % step at which the wound is declared closed
 
 for tstep = 1:param.Nsteps
 
@@ -359,7 +384,9 @@ for tstep = 1:param.Nsteps
         hold off;
         drawnow;
         if saveVideo
-            writeVideo(vidObj, print(figSnap, '-RGBImage', '-r120'));
+            disableAxesToolbar(gca);
+            frame = print(figSnap, '-RGBImage', '-r120');
+            writeVideo(vidObj, fitVideoFrame(frame, videoFrameSize));
         end
         if mod(tstep, 50) == 0
             saveas(figSnap, fullfile(snapshotDir, ...
@@ -377,6 +404,57 @@ for tstep = 1:param.Nsteps
             100*woundAreaLog(tstep)/celldata.woundArea0, ...
             boundaryCellCountLog(tstep), maxVertexDegreeLog(tstep));
     end
+
+    %% Edge-force vector plots every 50 steps (optional)
+    if saveEdgeForces && mod(tstep, 50) == 0
+        saveEdgeForceFrame(celldata, param, tstep, edgeForceDir, ...
+            100*woundAreaLog(tstep)/celldata.woundArea0);
+    end
+
+    %% Closure check: wound area tiny and no longer changing
+    if isnan(closureStep) && tstep >= param.closureWindow
+        recentArea = woundLoopAreaLog(tstep-param.closureWindow+1:tstep) ...
+            / celldata.woundArea0;
+        if recentArea(end) < param.closureAreaFraction && ...
+                max(recentArea) - min(recentArea) < param.closureAreaTolerance
+            closureStep = tstep;
+            if saveEdgeForces && mod(tstep, 50) ~= 0
+                saveEdgeForceFrame(celldata, param, tstep, edgeForceDir, ...
+                    100*recentArea(end));
+            end
+            fprintf(['Wound closed at step %d (t = %.2f): area %.4f%% of ' ...
+                'initial, steady over the last %d steps\n'], tstep, ...
+                param.Tsim, 100*recentArea(end), param.closureWindow);
+            if param.stopAtClosure
+                break;
+            end
+        end
+    end
+end
+
+% If the run stopped at closure, keep only the steps that were simulated
+nStepsRun = tstep;
+if nStepsRun < param.Nsteps
+    keep = 1:nStepsRun;
+    energymat = energymat(keep);
+    timemat = timemat(keep);
+    woundAreaLog = woundAreaLog(keep);
+    areaDeficitLog = areaDeficitLog(keep);
+    kaFactorLog = kaFactorLog(keep);
+    contractilityFactorLog = contractilityFactorLog(keep);
+    boundaryCellCountLog = boundaryCellCountLog(keep);
+    boundaryEdgeCountLog = boundaryEdgeCountLog(keep);
+    woundPerimeterLog = woundPerimeterLog(keep);
+    woundLoopAreaLog = woundLoopAreaLog(keep);
+    maxVertexDegreeLog = maxVertexDegreeLog(keep);
+    maxWoundVertexDegreeLog = maxWoundVertexDegreeLog(keep);
+    minCellAreaLog = minCellAreaLog(keep);
+    minEdgeLengthLog = minEdgeLengthLog(keep);
+    topologyValidLog = topologyValidLog(keep);
+    motionStepScaleLog = motionStepScaleLog(keep);
+    intercalationEventLog = intercalationEventLog(keep);
+    sealEventLog = sealEventLog(keep);
+    param.Nsteps = nStepsRun;
 end
 
 if saveVideo
@@ -401,6 +479,9 @@ figArea = figure('visible', 'off');
 plot(1:param.Nsteps, 100*woundAreaLog/celldata.woundArea0, 'LineWidth', 2.0);
 xlabel('Timestep'); ylabel('Wound area (% of initial)');
 title('Wound Area vs Time'); grid on;
+if ~isnan(closureStep)
+    xline(closureStep, '--r', sprintf('closed at step %d', closureStep));
+end
 saveas(figArea, fullfile(saveDir, 'wound_area_vs_time.png'));
 close(figArea);
 
@@ -499,6 +580,45 @@ fprintf('\nAll results saved to: %s\n', saveDir);
 fprintf('Total T1 transitions: %d\n', param.nT1);
 fprintf('Wound handoffs: %d; corner trims: %d; seals: %d\n', ...
     param.nWoundIntercalations, param.nWoundCornerTrims, param.nSeals);
-fprintf('Final wound area: %.2f%% of initial\n', 100*woundAreaLog(end)/celldata.woundArea0);
+fprintf('Final wound area: %.4f%% of initial\n', 100*woundAreaLog(end)/celldata.woundArea0);
+if ~isnan(closureStep)
+    fprintf('Wound closed at step %d\n', closureStep);
+else
+    fprintf('Closure criterion not reached within %d steps\n', param.Nsteps);
+end
 fprintf('Maximum vertex degree: %d; all topology checks valid: %d\n', ...
     max(maxVertexDegreeLog), all(topologyValidLog));
+
+
+%% Local functions (edge-force frames and video frames)
+function saveEdgeForceFrame(celldata, param, tstep, edgeForceDir, areaPct)
+% Save the edge-force vector plot and the edge-force data for one step.
+edgeForceData = getEdgeForces(celldata, param, max(tstep, 1));
+titleStr = sprintf(['Timestep %d   |   wound area %.2f%%   |   ' ...
+    'purse-string tension %.2f'], tstep, areaPct, celldata.lambda_current);
+fig = plotEdgeForceVectors(celldata, param, edgeForceData, titleStr);
+saveas(fig, fullfile(edgeForceDir, sprintf('edge_forces_t%04d.png', tstep)));
+close(fig);
+save(fullfile(edgeForceDir, sprintf('edge_forces_t%04d.mat', tstep)), ...
+    'edgeForceData', 'tstep', 'celldata', 'param', 'areaPct');
+end
+
+function disableAxesToolbar(ax)
+% Keep the axes toolbar out of exported video frames.
+if isprop(ax, 'Toolbar') && ~isempty(ax.Toolbar)
+    ax.Toolbar.Visible = 'off';
+end
+end
+
+function frame = fitVideoFrame(frame, frameSize)
+% Crop or pad (with white) a frame to the size of the first video frame,
+% since VideoWriter requires every frame to have the same size.
+h = frameSize(1);
+w = frameSize(2);
+frame = frame(1:min(end, h), 1:min(end, w), :);
+if size(frame, 1) < h || size(frame, 2) < w
+    padded = 255 * ones(h, w, size(frame, 3), 'like', frame);
+    padded(1:size(frame, 1), 1:size(frame, 2), :) = frame;
+    frame = padded;
+end
+end

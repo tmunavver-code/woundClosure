@@ -35,7 +35,7 @@ The folder also contains an independent validation of the implemented mechanics 
 | Recruitment | Purse string, crawling and margin stiffening are recruited smoothly in time on a decaying clock `Kw(t)` |
 | Topological events | Bulk T1 transitions, wound-margin handoffs, wound-corner trims (cell division and wound sealing available as options) |
 | Event rule | Bell-type force-dependent rate compared with a deterministic threshold, followed by an energy-acceptance test |
-| Dynamics | Overdamped vertex motion, explicit Euler integration, `dt = 0.01`, 1000 steps |
+| Dynamics | Overdamped vertex motion, explicit Euler integration, `dt = 0.01`, up to 1000 steps (the run stops once the wound is closed) |
 | Wound measurement | Exact shoelace area of the ordered wound loop at every timestep |
 | Validation | Force/energy-gradient consistency test and reproduction of the Farhadifar soft/hexagonal phase boundary |
 
@@ -138,6 +138,8 @@ A_w = 1/2 sum_i (x_i y_(i+1) - y_i x_(i+1))
 
 `getWoundDiagnostics.m` also records the box-area deficit `Lx Ly - sum(A_c)`, the wound perimeter, the boundary cell/edge/vertex counts, vertex degrees, the smallest cell area and edge length, and a connectivity check from `validateTissueTopology.m`.
 
+**Closure detection.** The wound is declared closed once its loop area is below `closureAreaFraction = 0.1%` of the initial area and has changed by less than `closureAreaTolerance = 0.05%` of the initial area over the last `closureWindow = 50` steps. The run then prints the closure step, marks it on the wound-area plot and, with `stopAtClosure = true` (default), stops and saves all outputs up to that step. For the final configuration this happens at step 580 (area 0.0129% of initial).
+
 ### 2.9 Order of operations in one timestep
 
 1. Update the recruitment clock and the active amplitudes.
@@ -223,7 +225,7 @@ setenv('WOUND_RUN_TAG', 'crawling_active_1000_steps');   % optional: only sets t
 runForceClosureStrategy
 ```
 
-This writes `results/force_closure_gradual_intercalation_crawling_active_1000_steps_<timestamp>/` with the same numbers as Section 3.1. Without the tag, the folder is `results/force_closure_gradual_intercalation_<timestamp>/`.
+This writes `results/force_closure_gradual_intercalation_crawling_active_1000_steps_<timestamp>/`. Without the tag, the folder is `results/force_closure_gradual_intercalation_<timestamp>/`. The run stops at closure (step 580); to run all 1000 steps and obtain exactly the numbers of Section 3.1, set `param.stopAtClosure = false` (for example through a `WOUND_CONFIG_JSON` file containing `{"stopAtClosure": false}`).
 
 Optional environment variables read by `runForceClosureStrategy.m`:
 
@@ -233,6 +235,8 @@ Optional environment variables read by `runForceClosureStrategy.m`:
 | `WOUND_RUN_TAG` | text inserted in the output folder name |
 | `WOUND_CONFIG_JSON` | path to a JSON file whose fields override `param` fields (unknown names stop the run) |
 | `WOUND_SAVE_VIDEO` | `1` to record an MPEG-4 video with one frame per timestep |
+| `WOUND_VIDEO_FPS` | video frame rate (default 20) |
+| `WOUND_SAVE_EDGE_FORCES` | `1` to save edge-force vector plots and data every 50 steps (and at closure); the run folder is then named `edge_force_vectors_<timestamp>` |
 
 Clear a variable with `setenv('WOUND_RUN_TAG', '')`.
 
@@ -396,7 +400,9 @@ All defaults are in `SingleCellContractionParameters.m`, which needs `param.Lx`,
 | `wound_seal_events.csv` | per-step record of the sealing evaluation |
 | `ka_contractility_every_50_steps.png` / `.csv` | margin area and contractility factors every 50 steps |
 | `workspace.mat` | complete MATLAB workspace (parameters, final tissue, all logs) |
-| `<run>.mp4` | video, when `WOUND_SAVE_VIDEO=1` |
+| `wound_closure_every_timestep.mp4` | video with one frame per timestep, when `WOUND_SAVE_VIDEO=1` |
+| `edge_forces/edge_forces_tNNNN.png` | edge-force vector plot every 50 steps and at closure, when `WOUND_SAVE_EDGE_FORCES=1` (left: edge tension as equal and opposite arrows on the two end vertices, red contractile / blue extensile; right: net pressure force of the neighbouring cells at each edge midpoint; reference arrows give the scale) |
+| `edge_forces/edge_forces_tNNNN.mat` | edge-force data (`edgeForceData`) with the tissue state (`celldata`, `param`) for the same steps |
 
 Files added to the final results folder by `plot_contractility_annotations.m`: `contractility_vs_time.png/.fig`, `energy_vs_time_contractility_marked.png/.fig`, `contractility_vs_time_all_steps.csv`, `contractility_plot_notes.txt`.
 
@@ -511,6 +517,7 @@ Files added to the final results folder by `plot_contractility_annotations.m`: `
 | `plot3Dtissue.m` | Draws the cells as patches (margin and tracked cells highlighted) |
 | `getCellDataforPlottingwithoutPeriJumps.m` | Prepares cell polygons for plotting across the periodic boundary |
 | `plotEdgeForces.m` | Edge tension/pressure colour maps and force-vector plots |
+| `plotEdgeForceVectors.m` | Two-panel edge-force plot used by `WOUND_SAVE_EDGE_FORCES`: edge tension as equal and opposite end-vertex arrows, and the net pressure force of the neighbouring cells on each edge, with fixed arrow scales and reference arrows |
 | `PlotTissueEvolution.m` | Replays and plots a stored simulation |
 | `PrintInformation.m` | Prints the step number and energy |
 | `applyStretchX.m` | Applies uniaxial stretching along x |

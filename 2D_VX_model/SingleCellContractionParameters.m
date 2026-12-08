@@ -72,6 +72,15 @@ param.f_beta_length_slope_T2 = 1.0;
 % plotting parameters
 param.nVisualisation = 50;     % frequency of current state visualisation
 
+% closure detection: the wound counts as closed once its area is below
+% closureAreaFraction of the initial area and has changed by less than
+% closureAreaTolerance (as a fraction of the initial area) over the last
+% closureWindow steps
+param.stopAtClosure        = true;   % end the run at closure
+param.closureAreaFraction  = 1e-3;   % 0.1% of the initial wound area
+param.closureAreaTolerance = 5e-4;   % 0.05% of the initial wound area
+param.closureWindow        = 50;     % steps
+
 % simulation time parameters
 param.deltat   = 0.01;      % initial timestep
 param.Tsim     = 0;         % simulation time
