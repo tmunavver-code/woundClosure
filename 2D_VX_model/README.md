@@ -2,7 +2,13 @@
 
 A MATLAB implementation of a two-dimensional vertex model for epithelial tissue mechanics and wound closure. The tissue is a periodic network of polygonal cells whose vertices move under passive cell-mechanical forces and active wound-closing forces. Topological events (neighbour exchanges and wound-margin rearrangements) are selected using the local mechanical state and accepted through an energy criterion. The wound boundary is tracked directly as an ordered polygon throughout the simulation.
 
-The folder also contains an independent validation of the implemented mechanics against the Farhadifar et al. (2007) soft/hexagonal phase diagram.
+The folder also contains:
+
+- a closure detector that ends the run once the wound has closed,
+- optional per-timestep video recording of the closing wound,
+- edge-force vector plots (tension and pressure acting on every cell edge) saved during the run,
+- tests of the same model on five non-circular (arbitrary) wound geometries,
+- an independent validation of the implemented mechanics against the Farhadifar et al. (2007) soft/hexagonal phase diagram, with a NumPy cross-check.
 
 ---
 
@@ -12,7 +18,7 @@ The folder also contains an independent validation of the implemented mechanics 
 2. [Model formulation](#2-model-formulation)
 3. [Final results](#3-final-results)
 4. [Getting started](#4-getting-started)
-5. [Reproducing the final results](#5-reproducing-the-final-results)
+5. [Running the code](#5-running-the-code)
 6. [Other simulation scripts](#6-other-simulation-scripts)
 7. [Parameters](#7-parameters)
 8. [Output files](#8-output-files)
@@ -37,9 +43,21 @@ The folder also contains an independent validation of the implemented mechanics 
 | Event rule | Bell-type force-dependent rate compared with a deterministic threshold, followed by an energy-acceptance test |
 | Dynamics | Overdamped vertex motion, explicit Euler integration, `dt = 0.01`, up to 1000 steps (the run stops once the wound is closed) |
 | Wound measurement | Exact shoelace area of the ordered wound loop at every timestep |
+| Closure detection | Wound declared closed when its area is below 0.1% of the initial area and steady over 50 steps |
+| Force output | Optional per-edge tension and pressure force plots every 50 steps |
+| Other wound shapes | Five arbitrary wound geometries (ellipse, square, triangle, lobed blob, L-shape) in `arbitrary_geometries/` |
 | Validation | Force/energy-gradient consistency test and reproduction of the Farhadifar soft/hexagonal phase boundary |
 
-The main simulation is `runForceClosureStrategy.m`. The phase-diagram validation is `phaseDiagramValidation.m`.
+| Task | Script |
+| :--- | :--- |
+| Main wound-closure simulation | `runForceClosureStrategy.m` |
+| Same run with a video | `runForceClosureStrategy.m` with `WOUND_SAVE_VIDEO=1` |
+| Same run with edge-force vector plots | `runForceClosureStrategy.m` with `WOUND_SAVE_EDGE_FORCES=1` |
+| Arbitrary wound geometries | `arbitrary_geometries/arbitrary_geometry_N/run_arbitrary_geometry.m` |
+| Phase-diagram validation | `phaseDiagramValidation.m` |
+| NumPy cross-check | `results/phase_diagram_validation_numpy_port_2026-11-19/sweep.py` |
+
+All commands are in Section 5.
 
 ---
 
@@ -148,7 +166,24 @@ A_w = 1/2 sum_i (x_i y_(i+1) - y_i x_(i+1))
 4. Wound-margin handoffs/trims (recompute forces if one is accepted).
 5. Bulk T1 transitions (refresh the wound margin if one is accepted).
 6. Cell division and wound sealing (when enabled).
-7. Wound diagnostics; snapshot every 50 steps.
+7. Wound diagnostics; snapshot every 50 steps (and a video frame every step when recording).
+8. Edge-force vector plot every 50 steps (when `WOUND_SAVE_EDGE_FORCES=1`).
+9. Closure check; the run ends at closure when `stopAtClosure = true`.
+
+### 2.10 Edge forces
+
+`getEdgeForces.m` lists every unique edge with the cells on either side and computes:
+
+- **Edge tension** `T = sum_c (2/r_c)(P_c - p0) + lambda [wound edges]`: the perimeter tension of each neighbouring cell plus, on wound edges, the purse-string tension. `T > 0` means the edge pulls its end vertices together (contractile), `T < 0` means it pushes them apart (extensile; most bulk edges at `p0 = 4`).
+- **Cell pressure** `Pi_c = -2 k_c (A_c - 1)`: positive for a compressed cell (it pushes its edges outward), negative for a stretched one.
+
+`plotEdgeForceVectors.m` draws these as forces on the edges:
+
+- **Left panel, tension.** A tension acts on both ends of an edge, so each edge carries an equal and opposite pair of arrows of length `0.2 |T|` at its two vertices: red and pointing inward for contractile edges, blue and pointing outward for extensile edges. Edges are shaded by `T`, wound edges are drawn thick.
+- **Right panel, pressure.** Each neighbouring cell pushes the edge away from its own centre with force `Pi_c L`; the green arrow at the edge midpoint is the sum over the one or two neighbouring cells (length `2.0 |sum Pi_c L|`), so equal pressures on both sides cancel.
+- Arrow scales are fixed, so frames at different steps can be compared; a reference arrow under each panel gives the scale (tension 1.0, force 0.2).
+
+(`plotEdgeForces.m` is the earlier plotting routine for the same data; its colour maps are used by `runEdgeForceAnalysis.m` and `runForceBasedTransitions.m`.)
 
 ---
 
@@ -157,6 +192,8 @@ A_w = 1/2 sum_i (x_i y_(i+1) - y_i x_(i+1))
 ### 3.1 Wound-closure simulation
 
 Results folder: `results/endsem_btp_results/`
+
+This is the full 1000-step reference run (it was made before closure detection was added; Section 3.4 gives the same configuration run until closure).
 
 | Quantity | Value |
 | :--- | :--- |
@@ -199,6 +236,41 @@ Results folder: `results/phase_diagram_validation_numpy_port_2026-11-19/`
 
 A NumPy reimplementation of the bulk mechanics (`vxport.py`) relaxes 285 configurations and reproduces the same phase boundary; its forces match the numerical energy gradient to about 10^-9. All points shared with the MATLAB sweep have the same phase. See the `README.txt` in that folder.
 
+### 3.4 Run until closure, with edge-force vectors
+
+Results folder: `results/edge_force_vectors_2026-12-08_062731/` (same model and parameters as Section 3.1, closure detection on, `WOUND_SAVE_EDGE_FORCES=1`)
+
+| Quantity | Value |
+| :--- | :--- |
+| Closure declared | step 580 (model time 5.80) |
+| Wound-loop area at closure | 0.0129% of initial (initial 12.33) |
+| Wound-margin cells | 15 -> 5 |
+| Bulk T1 / handoffs / corner trims | 16 / 10 / 9 |
+| Mechanical energy | 105.2 -> 28.4 |
+| Purse-string tension at closure | 3.57 |
+| Edge-force plots | `edge_forces/edge_forces_tNNNN.png` every 50 steps and at step 580, with the data in the matching `.mat` files |
+
+The area falls below 0.1% of its initial value at step 529 and stays below 0.05% from step 531; the 50-step steadiness window then confirms closure at step 580.
+
+### 3.5 Arbitrary wound geometries
+
+Folder: `arbitrary_geometries/` (same model and parameters; only the wound shape differs; Section 5.6)
+
+| # | Wound shape | Cells removed | Initial area | Margin cells | Closed at step | Area at closure | Handoffs / trims / T1 | Energy |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| ref | circle, radius 2 (Section 3.4) | 12 | 12.33 | 15 -> 5 | 580 | 0.0129% | 10 / 9 / 16 | 105.2 -> 28.4 |
+| 1 | rotated ellipse, semi-axes 3.0 x 1.4, tilted 20 deg | 14 | 13.95 | 19 -> 5 | 583 | 0.0114% | 14 / 12 / 20 | 124.8 -> 28.4 |
+| 2 | square, side 3.6, rotated 30 deg | 13 | 13.68 | 18 -> 5 | 543 | 0.0030% | 13 / 11 / 9 | 120.2 -> 28.4 |
+| 3 | equilateral triangle, side 5.4 | 11 | 11.17 | 14 -> 5 | 559 | 0.0085% | 9 / 8 / 14 | 100.3 -> 28.0 |
+| 4 | lobed blob, r = 2.1 (1 + 0.3 cos 3t + 0.12 sin 5t) | 13 | 13.78 | 18 -> 5 | 604 | 0.0057% | 13 / 11 / 18 | 120.1 -> 28.3 |
+| 5 | non-convex L-shape, arm width 2.2 | 19 | 19.16 | 21 -> 5 | 642 | 0.0066% | 16 / 17 / 23 | 135.4 -> 29.7 |
+
+Every wound closes completely, with valid topology at every step, within 540-645 steps; the largest (non-convex L-shaped) wound takes longest.
+
+### 3.6 Energy during the active runs
+
+The energy acceptance test applies to topological events: every accepted handoff, trim and T1 lowers the energy. Between events the total energy can rise, because recruitment increases `lambda` and the margin stiffness factors over time (the same shapes then cost more energy) and crawling is an active force that does work on the tissue. Most of these rises occur during the first 300 steps, while recruitment is strongest. With crawling off and fixed coefficients (`enforceMonotonicEnergy = true`) the energy decreases at every step.
+
 ---
 
 ## 4. Getting started
@@ -215,57 +287,143 @@ The drivers add `functions2D/` to the path themselves. Several helper names exis
 
 ---
 
-## 5. Reproducing the final results
+## 5. Running the code
 
-### 5.1 Wound-closure simulation
+Every workflow can be run from the MATLAB Command Window or from a Terminal. In MATLAB, first go to the model folder:
 
 ```matlab
 cd('/path/to/woundclosure/2D_VX_model')
-setenv('WOUND_RUN_TAG', 'crawling_active_1000_steps');   % optional: only sets the folder name
-runForceClosureStrategy
 ```
 
-This writes `results/force_closure_gradual_intercalation_crawling_active_1000_steps_<timestamp>/`. Without the tag, the folder is `results/force_closure_gradual_intercalation_<timestamp>/`. The run stops at closure (step 580); to run all 1000 steps and obtain exactly the numbers of Section 3.1, set `param.stopAtClosure = false` (for example through a `WOUND_CONFIG_JSON` file containing `{"stopAtClosure": false}`).
+From a Terminal, use MATLAB's `-batch` mode (no window opens; progress is printed every 100 steps). On macOS the MATLAB executable is `/Applications/MATLAB_<release>.app/bin/matlab` (for example `MATLAB_R2025b.app`); below it is written as `matlab`. Environment variables can be set in front of the command, as shown.
 
-Optional environment variables read by `runForceClosureStrategy.m`:
+### 5.1 Main wound-closure simulation
+
+```matlab
+runForceClosureStrategy
+```
+```bash
+cd /path/to/woundclosure/2D_VX_model
+matlab -batch "runForceClosureStrategy"
+```
+
+Output: `results/force_closure_gradual_intercalation_<timestamp>/` (Section 8.1). The run stops when the wound is closed (step 580 for the default circular wound) and prints `Wound closed at step N`.
+
+### 5.2 Full 1000 steps (reference numbers of Section 3.1)
+
+Closure detection can be switched off so that all 1000 steps are simulated. Create a JSON file, for example `full_run.json`, containing
+
+```json
+{"stopAtClosure": false}
+```
+
+and run
+
+```matlab
+setenv('WOUND_CONFIG_JSON', fullfile(pwd, 'full_run.json'));
+setenv('WOUND_RUN_TAG', 'crawling_active_1000_steps');   % optional: folder name only
+runForceClosureStrategy
+setenv('WOUND_CONFIG_JSON', ''); setenv('WOUND_RUN_TAG', '');
+```
+```bash
+WOUND_CONFIG_JSON=$PWD/full_run.json WOUND_RUN_TAG=crawling_active_1000_steps matlab -batch "runForceClosureStrategy"
+```
+
+This reproduces the numbers of Section 3.1. The closure step is still detected and marked on the wound-area plot.
+
+### 5.3 Video of the closing wound
+
+```matlab
+setenv('WOUND_SAVE_VIDEO', '1');
+runForceClosureStrategy
+setenv('WOUND_SAVE_VIDEO', '');
+```
+```bash
+WOUND_RUN_TAG=closure_video WOUND_SAVE_VIDEO=1 matlab -batch "runForceClosureStrategy"
+```
+
+Writes `wound_closure_every_timestep.mp4` (one frame per timestep, 20 frames per second, 1200 x 900 pixels; set `WOUND_VIDEO_FPS` for another frame rate) into the run folder. The title of each frame shows the step, wound area, margin-cell count and energy. Recording a frame every step makes the run several times slower.
+
+### 5.4 Edge-force vector plots
+
+```matlab
+setenv('WOUND_SAVE_EDGE_FORCES', '1');
+runForceClosureStrategy
+setenv('WOUND_SAVE_EDGE_FORCES', '');
+```
+```bash
+WOUND_SAVE_EDGE_FORCES=1 matlab -batch "runForceClosureStrategy"
+```
+
+The run folder is named `results/edge_force_vectors_<timestamp>/`. In addition to the usual outputs it has an `edge_forces/` subfolder with a two-panel plot (`edge_forces_tNNNN.png`, Section 2.10) and the data (`edge_forces_tNNNN.mat`: `edgeForceData`, `celldata`, `param`, `tstep`, `areaPct`) at step 0, every 50 steps and at the closure step. Because the tissue state is saved, a single frame can be redrawn later without rerunning:
+
+```matlab
+S = load('results/edge_force_vectors_<timestamp>/edge_forces/edge_forces_t0300.mat');
+fig = plotEdgeForceVectors(S.celldata, S.param, S.edgeForceData, 'step 300');
+set(fig, 'Visible', 'on');
+```
+
+Custom arrow scales can be passed as a fifth argument, for example `struct('tension', 0.3, 'pressure', 3)`. Video and edge-force plots can be combined (`WOUND_SAVE_VIDEO=1 WOUND_SAVE_EDGE_FORCES=1`).
+
+### 5.5 Other options of the main simulation
 
 | Variable | Effect |
 | :--- | :--- |
-| `WOUND_NSTEPS` | number of timesteps (default 1000) |
+| `WOUND_NSTEPS` | maximum number of timesteps (default 1000) |
 | `WOUND_RUN_TAG` | text inserted in the output folder name |
 | `WOUND_CONFIG_JSON` | path to a JSON file whose fields override `param` fields (unknown names stop the run) |
 | `WOUND_SAVE_VIDEO` | `1` to record an MPEG-4 video with one frame per timestep |
 | `WOUND_VIDEO_FPS` | video frame rate (default 20) |
 | `WOUND_SAVE_EDGE_FORCES` | `1` to save edge-force vector plots and data every 50 steps (and at closure); the run folder is then named `edge_force_vectors_<timestamp>` |
 
-Clear a variable with `setenv('WOUND_RUN_TAG', '')`.
+In MATLAB, clear a variable with `setenv('WOUND_RUN_TAG', '')`; variables set in front of a Terminal command apply to that command only. Any parameter of Section 7 can be changed through `WOUND_CONFIG_JSON`, for example `{"closureWindow": 20, "lambda_purse_string": 3}`.
 
-### 5.2 Contractility and energy post-processing
+### 5.6 Arbitrary wound geometries
 
-`plot_contractility_annotations.m` (inside the final results folder) reads the `workspace.mat` next to it and writes the contractility and tension plots, the annotated energy plot, the per-step CSV and the notes file. To apply it to a new run, copy it into that run's folder and run it:
+Each folder `arbitrary_geometries/arbitrary_geometry_N/` (N = 1 to 5) is self-contained: it runs the same model as `runForceClosureStrategy.m` with the wound defined by its own polygon, and saves into its own `results/` subfolder. No file outside that folder is used for the wound. Run one geometry (from `2D_VX_model/`):
+
+```matlab
+run('arbitrary_geometries/arbitrary_geometry_1/run_arbitrary_geometry.m')
+```
+```bash
+cd /path/to/woundclosure/2D_VX_model
+matlab -batch "run('arbitrary_geometries/arbitrary_geometry_1/run_arbitrary_geometry.m')" 2>&1 | tee arbitrary_geometries/arbitrary_geometry_1/console.log
+```
+
+Run all five one after another:
+
+```bash
+for i in 1 2 3 4 5; do matlab -batch "run('arbitrary_geometries/arbitrary_geometry_$i/run_arbitrary_geometry.m')" 2>&1 | tee arbitrary_geometries/arbitrary_geometry_$i/console.log; done
+```
+
+Run each geometry in its own MATLAB session (as above): the five folders use the same function names, so running several in one session can pick up the wrong polygon. Output: `arbitrary_geometries/arbitrary_geometry_N/results/arbitrary_geometry_N_<timestamp>/` with the same files as Section 8.1; `initial_state.png` also shows the target polygon as a dashed line. To try a new shape, copy one folder to `arbitrary_geometry_6/`, change the polygon in `arbitraryWoundPolygon.m` and the name in the line `geomName = 'arbitrary_geometry_6';` of `run_arbitrary_geometry.m`. The `WOUND_*` variables of Section 5.5 also work for these runs.
+
+### 5.7 Contractility and energy post-processing
+
+`plot_contractility_annotations.m` (inside `results/endsem_btp_results/`) reads the `workspace.mat` next to it and writes the contractility and tension plots, the annotated energy plot, the per-step CSV and the notes file. To apply it to another run, copy it into that run's folder and run it:
 
 ```matlab
 run('results/<run folder>/plot_contractility_annotations.m')
 ```
 
-### 5.3 Phase-diagram validation
+### 5.8 Phase-diagram validation
 
 ```matlab
-cd('/path/to/woundclosure/2D_VX_model')
 phaseDiagramValidation
 ```
+```bash
+matlab -batch "phaseDiagramValidation"
+```
 
-`runMode = 'quick'` (default, 55 points, about 25 minutes) reproduces Section 3.2; `runMode = 'full'` runs a denser sweep. Output: `results/phase_diagram_validation_<timestamp>/`.
+`runMode = 'quick'` (default, 55 points, about 25 minutes) reproduces Section 3.2; set `runMode = 'full'` at the top of the script for a denser sweep. Output: `results/phase_diagram_validation_<timestamp>/`.
 
-### 5.4 NumPy cross-check (optional)
+### 5.9 NumPy cross-check (optional)
 
 ```bash
 cd results/phase_diagram_validation_numpy_port_2026-11-19
 python3 sweep.py        # writes sweep_results.csv and cfg_*.npz
 python3 plot_phase.py   # writes phase_diagram_validation.png
 ```
-
----
 
 ## 6. Other simulation scripts
 
@@ -275,16 +433,18 @@ python3 plot_phase.py   # writes phase_diagram_validation.png
 | `continueEnergyTrial.m` | `continueEnergyTrial(workspacePath, extraSteps)` loads a saved run and continues it for `extraSteps` more steps | `results/force_closure_gradual_intercalation_extended_<timestamp>/` |
 | `runMain.m` | Full closure run with video, snapshots and closure metrics (division and sealing follow the parameter file) | `testing/` |
 | `runForceBasedTransitions.m` | Wound run instrumented for edge forces: force-vs-length scatter at T1 events, Trepat-style radial/azimuthal profiles, tension maps, force histograms | `results/wound_contractility/` |
-| `runEdgeForceAnalysis.m` | Wound run followed by edge-force decomposition (perimeter tension, purse-string tension, area pressure) and force-vector plots | `results/edge_forces_new/` |
+| `runEdgeForceAnalysis.m` | Earlier standalone script: wound run followed by edge-force decomposition (perimeter tension, purse-string tension, area pressure) and force-vector plots of the final state (for edge forces during the main run use Section 5.4) | `results/edge_forces_new/` |
 | `myMainClassical.m` | Wound run with a live plot of the vertex forces every `plotForces_Interval` steps | `results/myMainClassical_*` |
 | `myMainClassicalWoundOnly.m` | Builds a wounded 30 x 30 tissue and plots its initial state | none |
 | `mainClassical.m` | Classical vertex model without a wound (T1 transitions only) | `results/mainClassical_*` |
+
+These scripts are run the same way, for example `matlab -batch "runEdgeForceAnalysis"` from `2D_VX_model/`; the two functions take arguments, for example `matlab -batch "runEnergyParameterTrial('trial.json', 'mytag')"`.
 
 ---
 
 ## 7. Parameters
 
-All defaults are in `SingleCellContractionParameters.m`, which needs `param.Lx`, `param.Ly` and `Case` (`'fluid'`: `p0 = 4`; `'solid'`: `p0 = 2`) to be set first. Drivers then override a few fields (`runForceClosureStrategy.m`: `Nsteps = 1000`, `plotForces = false`, circular wound of radius 2 at the box centre).
+All defaults are in `SingleCellContractionParameters.m`, which needs `param.Lx`, `param.Ly` and `Case` (`'fluid'`: `p0 = 4`; `'solid'`: `p0 = 2`) to be set first. Drivers then override a few fields (`runForceClosureStrategy.m`: `Nsteps = 1000`, `plotForces = false`, circular wound of radius 2 at the box centre; `run_arbitrary_geometry.m`: the wound polygon). Any field can also be overridden at run time through `WOUND_CONFIG_JSON` (Section 5.5).
 
 **Cell mechanics and time stepping**
 
@@ -297,6 +457,15 @@ All defaults are in `SingleCellContractionParameters.m`, which needs `param.Lx`,
 | `deltat` | 0.01 | timestep |
 | `Nsteps` | 3000 (1000 in the main driver) | number of timesteps |
 | `isBoundaryFixed` | 0 | 0 = fully periodic box |
+
+**Closure detection**
+
+| Parameter | Default | Meaning |
+| :--- | :--- | :--- |
+| `stopAtClosure` | true | end the run at closure (false: run all `Nsteps` and only mark the closure step) |
+| `closureAreaFraction` | 1e-3 | closed when the loop area is below this fraction of the initial area (0.1%) |
+| `closureAreaTolerance` | 5e-4 | ... and its maximum minus minimum over the window is below this fraction of the initial area (0.05%) |
+| `closureWindow` | 50 | length of the steadiness window, in steps |
 
 **Active forces and recruitment**
 
@@ -394,19 +563,25 @@ All defaults are in `SingleCellContractionParameters.m`, which needs `param.Lx`,
 | `initial_state.png`, `final_state.png` | tissue at step 0 and at the last step, margin cells in magenta |
 | `snapshots/wound_tNNNN.png` | tissue every 50 steps |
 | `energy_vs_time.png` | mechanical energy vs model time |
-| `wound_area_vs_time.png` | wound-loop area as % of its initial value |
+| `wound_area_vs_time.png` | wound-loop area as % of its initial value, with the closure step marked by a red dashed line |
 | `wound_topology_diagnostics.png` / `.csv` | per-step loop area, area deficit, perimeter, boundary cells/edges, vertex degrees, smallest cell area and edge length, topology check |
 | `wound_intercalation_events.csv` | per-step record of the margin-event evaluation (candidates, thresholds, accepted handoffs/trims, energy changes) |
 | `wound_seal_events.csv` | per-step record of the sealing evaluation |
 | `ka_contractility_every_50_steps.png` / `.csv` | margin area and contractility factors every 50 steps |
-| `workspace.mat` | complete MATLAB workspace (parameters, final tissue, all logs) |
+| `workspace.mat` | complete MATLAB workspace (parameters, final tissue, all logs, `closureStep`) |
 | `wound_closure_every_timestep.mp4` | video with one frame per timestep, when `WOUND_SAVE_VIDEO=1` |
 | `edge_forces/edge_forces_tNNNN.png` | edge-force vector plot every 50 steps and at closure, when `WOUND_SAVE_EDGE_FORCES=1` (left: edge tension as equal and opposite arrows on the two end vertices, red contractile / blue extensile; right: net pressure force of the neighbouring cells at each edge midpoint; reference arrows give the scale) |
 | `edge_forces/edge_forces_tNNNN.mat` | edge-force data (`edgeForceData`) with the tissue state (`celldata`, `param`) for the same steps |
 
 Files added to the final results folder by `plot_contractility_annotations.m`: `contractility_vs_time.png/.fig`, `energy_vs_time_contractility_marked.png/.fig`, `contractility_vs_time_all_steps.csv`, `contractility_plot_notes.txt`.
 
-### 8.2 `phaseDiagramValidation.m`
+All per-step logs and plots cover the simulated steps only (up to the closure step when the run stops at closure).
+
+### 8.2 `run_arbitrary_geometry.m`
+
+`arbitrary_geometries/arbitrary_geometry_N/results/arbitrary_geometry_N_<timestamp>/` holds the same files as Section 8.1. `initial_state.png` is titled with the geometry and shows the target polygon as a dashed line. When run with the Terminal command of Section 5.6, the full console output is kept in `arbitrary_geometry_N/console.log`.
+
+### 8.3 `phaseDiagramValidation.m`
 
 | File | Content |
 | :--- | :--- |
@@ -422,12 +597,12 @@ Files added to the final results folder by `plot_contractility_annotations.m`: `
 
 | File | Description |
 | :--- | :--- |
-| `runForceClosureStrategy.m` | Main wound-closure simulation used for the final results (Sections 2 and 5.1) |
+| `runForceClosureStrategy.m` | Main wound-closure simulation (Sections 2 and 5.1-5.5): circular wound, closure detection, optional video and edge-force plots |
 | `runEnergyParameterTrial.m` | Function version of the main simulation with JSON overrides and a run tag; saves metrics and parameters as JSON |
 | `continueEnergyTrial.m` | Continues a saved run for additional steps |
 | `runMain.m` | Full closure run with video and closure metrics |
 | `runForceBasedTransitions.m` | Edge-force-instrumented wound run with T1 force logs and Trepat-style profiles |
-| `runEdgeForceAnalysis.m` | Wound run followed by edge-force decomposition plots |
+| `runEdgeForceAnalysis.m` | Earlier standalone wound run followed by edge-force decomposition plots |
 | `myMainClassical.m` | Wound run with a live vertex-force plot |
 | `myMainClassicalWoundOnly.m` | Wounded-tissue set-up and initial plot |
 | `mainClassical.m` | Classical vertex model with T1 transitions, no wound |
@@ -532,11 +707,23 @@ Contains `createWound.m` and `findWoundEdgeCells.m`, together with the base vers
 
 | Folder | Content |
 | :--- | :--- |
-| `endsem_btp_results/` | Final wound-closure run (Section 3.1), including `plot_contractility_annotations.m` |
+| `endsem_btp_results/` | Final 1000-step wound-closure run (Section 3.1), including `plot_contractility_annotations.m` |
+| `edge_force_vectors_2026-12-08_062731/` | Run until closure with edge-force vector plots and data every 50 steps (Section 3.4) |
 | `phase_diagram_validation_2026-11-19_185724/` | MATLAB phase-diagram validation (Section 3.2) |
 | `phase_diagram_validation_numpy_port_2026-11-19/` | NumPy cross-check (Section 3.3): `vxport.py`, `sweep.py`, `plot_phase.py`, `sweep_results.csv`, `phase_diagram_validation.png`, `README.txt` |
 
-### 9.11 Images
+### 9.11 `arbitrary_geometries/`
+
+| File | Description |
+| :--- | :--- |
+| `README.txt` | Short description of the geometry tests and how to run them |
+| `arbitrary_geometry_N/run_arbitrary_geometry.m` | Copy of `runForceClosureStrategy.m` (same model, parameters, closure detection and options) that creates the wound from the polygon in this folder and saves into `arbitrary_geometry_N/results/` |
+| `arbitrary_geometry_N/arbitraryWoundPolygon.m` | Returns the wound outline (polygon vertices in box coordinates) and a one-line description |
+| `arbitrary_geometry_N/createArbitraryWound.m` | Removes every cell whose periodic barycenter lies inside the polygon and rebuilds the vertex-to-cell map |
+| `arbitrary_geometry_N/console.log` | Console output of the run |
+| `arbitrary_geometry_N/results/` | Results of the run (Sections 3.5 and 8.2) |
+
+### 9.12 Images
 
 `30x30Circular1.png`, `30x30Circular2.png`: example wounded 30 x 30 tissues.
 
@@ -557,11 +744,12 @@ Contains `createWound.m` and `findWoundEdgeCells.m`, together with the base vers
 | `slave_r`, `StoMmap`, `idx*Boundary`, `boundaryNodes` | periodic image data |
 | `woundEdges`, `cellIDtoContract` | free wound edges (`N x 2`) and margin cells |
 | `woundArea0`, `woundPerimeter0` | initial wound-loop area and perimeter |
+| `closureStep` (workspace variable) | step at which the wound was declared closed (NaN if not reached) |
 | `Kw_current`, `lambda_current`, `crawl_current`, `ka_wound_factor_current`, `contractility_wound_current` | recruitment state |
 
 **`param`**: all parameters of Section 7, plus `Lx`, `Ly`, `woundType`, `woundCircular` (`center`, `radius`), `cellIDtoContract`, `initialWoundBoundaryCells` and the event counters.
 
-**`edgeForceData`** (from `getEdgeForces.m`, one entry per unique edge): `v`, `cellIDs`, `length`, `edgeVec`, `midpoint`, `isWoundEdge`, `tension_peri`, `tension_purse`, `total_tension`, `pressure_area`, `force_tangent`, `force_normal`, `force_tangent_per_length`, `force_normal_per_length`.
+**`edgeForceData`** (from `getEdgeForces.m`, one entry per unique edge): `v1`, `v2`, `cellIDs`, `length`, `edgeVec`, `midpoint`, `isWoundEdge`, `tension_peri`, `tension_purse`, `total_tension`, `pressure_area`, `force_tangent`, `force_normal`, `force_tangent_per_length`, `force_normal_per_length`.
 
 ---
 
